@@ -4,15 +4,15 @@
 
 ## 程序检查
 
-当前本地自动测试 **47 项**全部通过（`.\.math-venv\Scripts\python.exe -m unittest discover -s tests -v`）：
+当前本地自动测试 **49 项**全部通过（`.\.math-venv\Scripts\python.exe -m unittest discover -s tests -v`）：
 
 | 测试文件 / 测试组 | 项数 | 检查范围 |
 | --- | --- | --- |
 | `tests/test_plugin.py` (`MathEngineTests`) | 19 | 数学解析、定义域要求、全部返回根、反例过滤、单位/量纲、符号性质与约束冲突校验 |
 | `tests/test_plugin.py` (`ServiceTests`) | 10 | SQLite 持久化、分叉隔离、条件版本与过期标记、超时/取消与并发常驻进程池、原生导出 |
 | `tests/test_plugin.py` (`ExpandedCapabilitiesTests`) | 6 | 结构化约束 `refine`/`ask`、单位换算、柱/球坐标向量微积分、超弹性矩阵求导、ODE 导数边值与 PDE 核验、变换与线性代数自动检查 |
-| `tests/test_mcp_protocol.py` (`MCPProtocolTests`) | 2 | MCP SDK 真实工具发现/参数校验/报错；stdio 子进程并行调用与重启后持久化读取 |
-| `tests/test_v030_features.py` (`V030FeatureTests`) | 10 | `input_latex` 负号与未求值乘法渲染修复、奇点/极点分类与区域过滤、留数与洛朗自动核验、留数定理围道积分与 `mpmath` 复围道交叉检验、定积分内部奇点保护、超越方程与 8 次多项式 `nsolve`、实/复路径 `nintegrate`、Z3 `smt_check` 与 `ask` 回退、高阶张量 `einsum` 与拉格朗日/哈密顿方程、LLM 防偷懒警告与分叉分支状态隔离导出 |
+| `tests/test_mcp_protocol.py` (`MCPProtocolTests`) | 3 | MCP SDK 真实工具/文档资源发现、参数校验/报错；stdio 子进程并行调用与重启后持久化读取 |
+| `tests/test_v030_features.py` (`V030FeatureTests`) | 11 | `input_latex` 渲染修复、奇点/极点分类与留数/围道核验、定积分奇点与不确定极点拦截、高精度小数解析与 `nsolve`/`nintegrate`、Z3 SMT 前提与非实数符号健全性、高阶张量与拉格朗日/哈密顿方程、TOCTOU 并发版本复查、代换定义域同步与未计算记录状态隔离 |
 
 * **代码风格与静态检查**：`ruff format --check` 与 `ruff check src tests` 0 错误通过。
 * **独立安装与冒烟**：已构建 `dist/mechanics_derivation_lab-0.3.0-py3-none-any.whl` 并安装至独立 `.plugin-venv`；运行 `.\.plugin-venv\Scripts\python.exe scripts/smoke_installed.py` 确认从 `.plugin-venv\Lib\site-packages\math_agent` 加载，发现全部 **7 个工具**并通过端到端 stdio 核验。

@@ -141,8 +141,16 @@ class Service:
         if step["stale"]:
             return {"ok": True, "status": "stale_context", "reason": "Recompute under the current context"}
         result = await self.executor.run({"action": "verify", "step": step, "reference": request.reference})
+        current_branch = self._branch(request)
+        current_step = self.store.step(current_branch, request.step_id)
+        if current_branch["revision"] != branch["revision"] or current_step["stale"]:
+            return {
+                "ok": True,
+                "status": "stale_context",
+                "reason": "Branch context changed during verification; recompute under the current context",
+            }
         check = self.store.record_check(
-            branch,
+            current_branch,
             {
                 "step_id": request.step_id,
                 "reference": request.reference,
@@ -150,8 +158,8 @@ class Service:
                 "execution": {k: v for k, v in result.items() if k != "data"},
             },
         )
-        if check.get("status") != "unresolved":
-            self.store.set_step_status(branch, request.step_id, check["status"])
+        if step.get("kind") == "calculation" and check.get("status") not in {None, "unresolved"}:
+            self.store.set_step_status(current_branch, request.step_id, check["status"])
         return {"ok": result["ok"], **check}
 
     def read(self, request):
@@ -189,8 +197,21 @@ class Service:
                 "check_solution_set": request.check_solution_set,
             }
         )
+        cur_left_branch = self.store.branch(request.derivation_id, request.left_branch)
+        cur_right_branch = self.store.branch(request.derivation_id, request.right_branch)
+        if (
+            cur_left_branch["revision"] != left_branch["revision"]
+            or cur_right_branch["revision"] != right_branch["revision"]
+            or self.store.step(cur_left_branch, request.left_step_id)["stale"]
+            or self.store.step(cur_right_branch, request.right_step_id)["stale"]
+        ):
+            return {
+                "ok": True,
+                "status": "stale_context",
+                "reason": "Branch context changed during comparison; recompute under the current context",
+            }
         check = self.store.record_check(
-            left_branch,
+            cur_left_branch,
             {
                 "kind": "branch_comparison",
                 "left_step": left["id"],
@@ -218,7 +239,8 @@ class Service:
             target = resolve_output_path(request.output_path, self.store.path.parent)
             target.write_text(content, encoding="utf-8")
             written_path = str(target)
-        calc_count = sum(1 for step in selected_steps if step.get("kind") == "calculation")
+        calc_ids = {step["id"] for step in selected_steps if step.get("kind") == "calculation"}
+        calc_count = len(calc_ids)
         verified_statuses = {
             "symbolically_checked",
             "numerically_checked",
@@ -228,7 +250,11 @@ class Service:
             "solution_residuals_checked",
             "dimensionally_consistent",
         }
-        verified_count = sum(1 for check in checks if check.get("status") in verified_statuses)
+        verified_count = sum(
+            1
+            for check in checks
+            if check.get("step_id") in calc_ids and check.get("status") in verified_statuses
+        )
         warnings = []
         if selected_steps and calc_count == 0:
             warnings.append(

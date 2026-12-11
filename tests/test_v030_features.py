@@ -6,7 +6,14 @@ from pathlib import Path
 
 from math_agent.engine import _expr_latex
 from math_agent.executor import Executor
-from math_agent.models import ContextRequest, ExportRequest, MathRequest, RecordRequest, VerifyRequest
+from math_agent.models import (
+    ContextRequest,
+    ExportRequest,
+    MathRequest,
+    ReadRequest,
+    RecordRequest,
+    VerifyRequest,
+)
 from math_agent.parsing import Parser
 from math_agent.service import Service
 
@@ -340,7 +347,26 @@ class V030FeatureTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(s_bad["ok"])
         self.assertIn("Allowed parameters for solve", s_bad["execution"]["message"])
 
-        # Fork branch verifying an inherited record_step reflects check status locally without mutating main
+        # Uncomputed record_step verified with reference MUST NOT be upgraded from unverified
+        v_rec = await self.service.verify(
+            VerifyRequest(
+                derivation_id=did,
+                branch_id="main",
+                step_id=rec["step_id"],
+                reference="Eq(x, 2)",
+            )
+        )
+        self.assertEqual(v_rec["status"], "symbolically_checked")
+        persisted = self.service.read(
+            ReadRequest(derivation_id=did, branch_id="main", step_id=rec["step_id"])
+        )
+        self.assertEqual(persisted["steps"][0]["status"], "unverified")
+        exp_main = self.service.export(ExportRequest(derivation_id=did, branch_id="main"))
+        self.assertEqual(exp_main["verified_count"], 0)
+        self.assertIn("**记录类型**：推理步骤（状态：`未核验（unverified）`）", exp_main["content"])
+        self.assertIn("**参考比对记录（未计算步骤）**", exp_main["content"])
+
+        # Fork branch verifying an inherited calculation step isolates branch-local effective_status
         self.service.context(
             ContextRequest(
                 action="fork",
@@ -349,30 +375,142 @@ class V030FeatureTests(unittest.IsolatedAsyncioTestCase):
                 parent_branch_id="main",
             )
         )
-        v_alt = await self.service.verify(
+        v_calc = await self.service.verify(
             VerifyRequest(
                 derivation_id=did,
                 branch_id="alt",
-                step_id=rec["step_id"],
-                reference="Eq(2*x, 4)",
+                step_id=s_sol["step_id"],
             )
         )
-        self.assertEqual(v_alt["status"], "unresolved")
-        v_alt2 = await self.service.verify(
-            VerifyRequest(
-                derivation_id=did,
-                branch_id="alt",
-                step_id=rec["step_id"],
-                reference="Eq(x, 2)",
+        self.assertEqual(v_calc["status"], "solution_residuals_checked")
+        exp_alt_json = self.service.export(ExportRequest(derivation_id=did, branch_id="alt", format="json"))
+        exp_main_json = self.service.export(ExportRequest(derivation_id=did, branch_id="main", format="json"))
+        self.assertEqual(exp_alt_json["verified_count"], 1)
+        self.assertEqual(exp_main_json["verified_count"], 0)
+
+    async def test_review_p1_p2_soundness_and_precision_regressions(self):
+        # P1 #1: Definite integral with undecided parametric pole MUST NOT pass FTC verification
+        did_int = self._ctx(
+            symbols={"x": {"properties": {"real": True}}, "a": {"properties": {"real": True}}}
+        )
+        s_param = await self._math(
+            did_int, "integrate", "1/(x - a)**2", {"variable": "x", "lower": "0", "upper": "1"}
+        )
+        v_param = await self._verify(did_int, s_param["step_id"])
+        self.assertEqual(v_param["status"], "unresolved")
+        self.assertTrue(v_param.get("uncertain_singularities"))
+
+        # Once a > 2 excludes the interval, FTC verification passes cleanly
+        did_int_safe = self._ctx(
+            symbols={"x": {"properties": {"real": True}}, "a": {"properties": {"real": True}}},
+            constraints=["a > 2"],
+        )
+        s_safe = await self._math(
+            did_int_safe, "integrate", "1/(x - a)**2", {"variable": "x", "lower": "0", "upper": "1"}
+        )
+        v_safe = await self._verify(did_int_safe, s_safe["step_id"])
+        self.assertEqual(v_safe["status"], "symbolically_checked")
+
+        # P1 #2: SMT dropping unsupported premise MUST NOT emit spurious counterexample or sat
+        did_smt = self._ctx(
+            symbols={"x": {"properties": {"real": True}}},
+            constraints=["exp(x) > 100"],
+        )
+        s_ce = await self._math(did_smt, "smt_check", "x > 0", {"mode": "prove"})
+        self.assertEqual(s_ce["output"]["value"]["status"], "unresolved")
+        self.assertIn("exp(x) > 100", s_ce["output"]["value"].get("dropped_premises", []))
+        s_sat = await self._math(did_smt, "smt_check", "x < 0", {"mode": "sat"})
+        self.assertEqual(s_sat["output"]["value"]["status"], "unresolved")
+        # Sound proof without needing the dropped premise still succeeds
+        s_ok_proof = await self._math(did_smt, "smt_check", "x**2 >= 0", {"mode": "prove"})
+        self.assertEqual(s_ok_proof["output"]["value"]["status"], "proved")
+
+        # P1 #3: SMT rejects explicitly non-real (real=False) and non-finite symbols
+        did_cplx = self._ctx(
+            symbols={
+                "z": {"properties": {"real": False}},
+                "w": {"properties": {"infinite": True}},
+            }
+        )
+        s_nonreal = await self._math(did_cplx, "smt_check", "z**2 >= 0", {"mode": "prove"})
+        self.assertEqual(s_nonreal["output"]["value"]["status"], "unresolved")
+        s_inf = await self._math(did_cplx, "smt_check", "w >= w", {"mode": "prove"})
+        self.assertEqual(s_inf["output"]["value"]["status"], "unresolved")
+
+        # P2 #4: High-precision decimal literal preserves >17 digits through Parser.parse and nsolve verify
+        raw_35 = "1.2345678901234567890123456789012345"
+        parsed_35 = Parser().parse(raw_35)
+        self.assertEqual(str(parsed_35.evalf(35)), raw_35)
+        did_num = self._ctx(symbols={"x": {"properties": {"real": True}}})
+        s_hp = await self._math(
+            did_num, "nsolve", "Eq(x**2, 2)", {"variable": "x", "initial": "1.4", "precision": 35}
+        )
+        v_hp = await self._verify(did_num, s_hp["step_id"])
+        self.assertEqual(v_hp["status"], "numerically_checked")
+
+        # P2 #5: TOCTOU revision check in verify() rejects stale result if context updates mid-flight
+        did_race = self._ctx(symbols={"x": {"properties": {"real": True}}})
+        s_race = await self._math(did_race, "simplify", "(x + 1)**2 - (x**2 + 2*x + 1)")
+        orig_run = self.executor.run
+
+        async def racing_run(payload):
+            out = await orig_run(payload)
+            self.service.context(
+                ContextRequest(
+                    action="update",
+                    derivation_id=did_race,
+                    expected_revision=0,
+                    constraints=["x > 0"],
+                )
             )
+            return out
+
+        self.executor.run = racing_run
+        try:
+            v_race = await self._verify(did_race, s_race["step_id"])
+        finally:
+            self.executor.run = orig_run
+        self.assertEqual(v_race["status"], "stale_context")
+        checks_after = self.service.read(ReadRequest(derivation_id=did_race))["checks"]
+        step_checks = [c for c in checks_after if c.get("step_id") == s_race["step_id"]]
+        self.assertEqual(step_checks, [])
+
+        # P2 #6: substitute transforms inherited domain_requirements cleanly
+        did_sub = self._ctx(
+            symbols={"x": {"properties": {"real": True}}, "y": {"properties": {"real": True}}}
         )
-        self.assertEqual(v_alt2["status"], "symbolically_checked")
-        exp_alt = self.service.export(ExportRequest(derivation_id=did, branch_id="alt"))
-        exp_main = self.service.export(ExportRequest(derivation_id=did, branch_id="main"))
-        self.assertIn(
-            "**记录类型**：推理步骤（状态：`符号残差为零（symbolically_checked）`）", exp_alt["content"]
+        s_frac = await self._math(did_sub, "simplify", "1/(x - 1)")
+        self.assertIn("Ne(x - 1, 0)", s_frac["output"]["domain_requirements"])
+
+        s_shift = await self._math(
+            did_sub,
+            "substitute",
+            expr_id=s_frac["output"]["expression_ids"][0],
+            params={"substitutions": {"x": "y + 1"}},
         )
-        self.assertIn("**记录类型**：推理步骤（状态：`未核验（unverified）`）", exp_main["content"])
+        self.assertIn("Ne(y, 0)", s_shift["output"]["domain_requirements"])
+        self.assertNotIn("Ne(x - 1, 0)", s_shift["output"]["domain_requirements"])
+
+        s_viol = await self._math(
+            did_sub,
+            "substitute",
+            expr_id=s_frac["output"]["expression_ids"][0],
+            params={"substitutions": {"x": "1"}},
+        )
+        self.assertIn("False", s_viol["output"]["domain_requirements"])
+
+        s_ok_sub = await self._math(
+            did_sub,
+            "substitute",
+            expr_id=s_frac["output"]["expression_ids"][0],
+            params={"substitutions": {"x": "2"}},
+        )
+        self.assertEqual(s_ok_sub["output"]["domain_requirements"], [])
+
+        # P2 #8: Both lockfiles include z3-solver for clean CI
+        root = Path(__file__).resolve().parents[1]
+        self.assertIn("z3-solver==", (root / "requirements.lock").read_text(encoding="utf-8"))
+        self.assertIn("z3-solver==", (root / "requirements-dev.lock").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

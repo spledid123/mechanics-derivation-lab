@@ -285,13 +285,19 @@ class Parser:
     def parse(self, text):
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_EXPRESSION_LENGTH:
             raise MathInputError(f"Expression must contain 1 to {MAX_EXPRESSION_LENGTH} characters")
+        normalized = text.replace("^", "**")
         try:
-            tree = ast.parse(text.replace("^", "**"), mode="eval")
+            tree = ast.parse(normalized, mode="eval")
         except (SyntaxError, RecursionError) as error:
             raise MathInputError("Use explicit math syntax, e.g. Eq(diff(y(t),t),-k*y(t))") from error
         if sum(1 for _ in ast.walk(tree)) > MAX_AST_NODES:
             raise MathInputError(f"Expression exceeds the {MAX_AST_NODES}-node input budget")
-        return self._node(tree.body)
+        prev_source = getattr(self, "_source", None)
+        self._source = normalized
+        try:
+            return self._node(tree.body)
+        finally:
+            self._source = prev_source
 
     def _index_arg(self, node):
         if isinstance(node, ast.Slice):
@@ -305,10 +311,27 @@ class Parser:
         if isinstance(node, ast.Constant):
             if type(node.value) is bool:
                 return sp.true if node.value else sp.false
-            if type(node.value) in (int, float):
-                if len(str(node.value)) > 200:
+            if type(node.value) is int:
+                raw = str(node.value)
+                if len(raw) > 200:
                     raise MathInputError("Numeric literal exceeds input budget")
-                return sp.Rational(str(node.value))
+                return sp.Integer(node.value)
+            if type(node.value) is float:
+                source = getattr(self, "_source", None)
+                raw = ast.get_source_segment(source, node) if source else None
+                raw = raw.strip().replace("_", "") if raw else str(node.value)
+                if len(raw) > 200:
+                    raise MathInputError("Numeric literal exceeds input budget")
+                mantissa, sep, exp_part = raw.lower().partition("e")
+                if sep:
+                    try:
+                        exp_int = int(exp_part)
+                    except ValueError:
+                        exp_int = 0
+                    if abs(exp_int) > MAX_EXPONENT_MAGNITUDE:
+                        sig = max(15, len(mantissa.replace(".", "").lstrip("0")))
+                        return sp.Float(raw, sig)
+                return sp.Rational(raw)
         if isinstance(node, ast.Name):
             if node.id in CONSTANTS and node.id not in self.specs:
                 return CONSTANTS[node.id]

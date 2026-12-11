@@ -458,6 +458,28 @@ def _map_expr(expr, fn):
     return fn(expr)
 
 
+def _substitute_requirements(requirements, pairs, context_symbols):
+    updated = set()
+    for req_text in requirements:
+        req_parser = Parser(context_symbols)
+        try:
+            req_expr = req_parser.parse(req_text)
+            subbed = req_expr.subs(pairs, simultaneous=True).replace(
+                lambda node: isinstance(node, sp.Subs), lambda node: node.doit()
+            )
+            simplified = sp.simplify(subbed)
+        except Exception:  # noqa: BLE001
+            updated.add(req_text)
+            continue
+        if simplified is sp.true:
+            continue
+        if simplified is sp.false:
+            updated.add("False")
+            continue
+        updated.add(str(simplified))
+    return updated
+
+
 def calculate(request, context):
     operation = request["operation"]
     params = request.get("parameters", {})
@@ -612,21 +634,32 @@ def calculate(request, context):
         replacements = params.get("substitutions", {})
         if not isinstance(replacements, dict) or len(replacements) > 100:
             raise MathInputError("substitutions must be a mapping with at most 100 entries")
-        pairs = [(parser.parse(key), parser.parse(value)) for key, value in replacements.items()]
+        pre_reqs = set(parser.requirements)
+        pair_parser = Parser(context["symbols"])
+        pairs = [(pair_parser.parse(key), pair_parser.parse(value)) for key, value in replacements.items()]
         result = _map_expr(
             expr,
             lambda e: e.subs(pairs, simultaneous=True).replace(
                 lambda node: isinstance(node, sp.Subs), lambda node: node.doit()
             ),
         )
+        parser.requirements = _substitute_requirements(pre_reqs, pairs, context["symbols"]) | set(
+            pair_parser.requirements
+        )
     elif operation == "evalf":
         precision = params.get("precision", 15)
         if type(precision) is not int or not 1 <= precision <= 100:
             raise MathInputError("precision must be an integer between 1 and 100")
-        subs_map = {
-            parser.parse(key): parser.parse(value) for key, value in params.get("substitutions", {}).items()
-        }
+        raw_subs = params.get("substitutions", {})
+        pre_reqs = set(parser.requirements)
+        pair_parser = Parser(context["symbols"])
+        pairs = [(pair_parser.parse(key), pair_parser.parse(value)) for key, value in raw_subs.items()]
+        subs_map = dict(pairs)
         result = _map_expr(expr, lambda e: e.evalf(precision, subs=subs_map or None))
+        if pairs:
+            parser.requirements = _substitute_requirements(pre_reqs, pairs, context["symbols"]) | set(
+                pair_parser.requirements
+            )
 
     # Calculus and integral transforms
     elif operation == "diff":
@@ -1411,11 +1444,16 @@ def verify(step, reference=None):
         interior_sings, uncertain_sings = find_interval_singularities(
             source, var, lo, hi, ctx_assumptions, parser, context
         )
-        if interior_sings:
+        if interior_sings or uncertain_sings:
             return {
                 "status": "unresolved",
-                "reason": "Interior singularity detected inside integration interval; naive FTC is invalid.",
+                "reason": (
+                    "Interior singularity detected inside integration interval; naive FTC is invalid."
+                    if interior_sings
+                    else "Candidate singularity position relative to integration interval is undecided; add constraints to exclude interior poles before FTC verification."
+                ),
                 "interior_singularities": interior_sings,
+                "uncertain_singularities": uncertain_sings,
             }
         antideriv = sp.integrate(source, var)
         if not antideriv.has(sp.Integral):
@@ -1423,13 +1461,7 @@ def verify(step, reference=None):
             if not ftc.has(sp.zoo, sp.nan):
                 check = residual_check(result, ftc, parser, requirements, constraints)
                 if check["status"] == "symbolically_checked":
-                    check["method"] = (
-                        "antiderivative FTC check (interior singularity scan clean)"
-                        if not uncertain_sings
-                        else "antiderivative FTC check (some candidate singularities had undecided position)"
-                    )
-                    if uncertain_sings:
-                        check["uncertain_singularities"] = uncertain_sings
+                    check["method"] = "antiderivative FTC check (interior singularity scan clean)"
                     return check
         return {"status": "unresolved", "reason": "Definite integral requires manual/reference verification"}
 

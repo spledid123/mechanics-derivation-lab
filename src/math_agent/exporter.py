@@ -447,14 +447,16 @@ def _checks_by_step(checks: list[dict]) -> dict[str, list[dict]]:
 
 
 def _effective_step_status(step: dict, step_checks: list[dict]) -> str:
-    """Resolve branch-local step status from the latest check without mutating inherited parent steps."""
+    """Resolve branch-local status for calculation steps; uncomputed record_step entries remain unverified."""
+    if step.get("kind") != "calculation":
+        return "unverified"
     for check in reversed(step_checks):
         status = check.get("status")
         if status and status != "unresolved":
             return status
     if step_checks:
-        return step_checks[-1].get("status", step.get("status", "unverified"))
-    return step.get("status", "unverified")
+        return step_checks[-1].get("status", step.get("status", "computed"))
+    return step.get("status", "computed")
 
 
 def _format_step_ref(step_id: str, step_index: dict[str, int], *, markdown: bool = True) -> str:
@@ -562,11 +564,13 @@ def _render_markdown(branch: dict, steps: list[dict], checks: list[dict]) -> str
 
         step_checks = by_step.get(step["id"], [])
         if step_checks:
+            is_record = step.get("kind") != "calculation"
+            check_label = "参考比对记录（未计算步骤）" if is_record else "核验结果"
             for check in step_checks:
                 status = _label_status(check.get("status", "recorded"))
                 method = _label_method(check.get("method", ""))
                 detail = f"｜方法：{method}" if method else ""
-                lines.append(f"- **核验结果**（`{check['check_id']}`）：`{status}`{detail}")
+                lines.append(f"- **{check_label}**（`{check['check_id']}`）：`{status}`{detail}")
                 if check.get("reference_latex"):
                     lines.append(f"  - 参考公式：${check['reference_latex']}$")
                 elif check.get("reference") is not None:
@@ -684,6 +688,8 @@ def _render_latex(branch: dict, steps: list[dict], checks: list[dict], standalon
                 refs = "、".join(_format_step_ref(d, step_index, markdown=False) for d in step["depends_on"])
                 body.append(rf"\par 依赖步骤：{refs}")
 
+        is_record = step.get("kind") != "calculation"
+        tex_check_label = "参考比对记录（未计算步骤）" if is_record else "核验结果"
         for check in by_step.get(step["id"], []):
             status = _escape_tex(_label_status(check.get("status", "recorded")))
             method = _label_method(check.get("method", ""))
@@ -696,7 +702,7 @@ def _render_latex(branch: dict, steps: list[dict], checks: list[dict], standalon
                 else ""
             )
             body.append(
-                rf"\par 核验结果（\texttt{{{_escape_tex(check['check_id'])}}}）：{status}{method_part}{residual_part}。"
+                rf"\par {tex_check_label}（\texttt{{{_escape_tex(check['check_id'])}}}）：{status}{method_part}{residual_part}。"
             )
         body.append("")
 

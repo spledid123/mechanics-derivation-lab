@@ -37,6 +37,7 @@ class _Translator:
         self.specs = symbol_specs or {}
         self.vars: dict[str, object] = {}
         self.extra_constraints: list = []
+        self.unencoded_premises: list[str] = []
         self._aux_counter = 0
 
     def _fresh_real(self, prefix: str = "_aux"):
@@ -49,28 +50,47 @@ class _Translator:
             return self.vars[name]
         spec = self.specs.get(name, {})
         props = spec.get("properties", {})
-        if props.get("complex") and not props.get("real") and not sym.is_real:
-            raise SMTUnsupportedError(f"Non-real complex symbol '{name}' is outside real SMT fragment")
-        is_int = bool(props.get("integer") or sym.is_integer)
+        if props.get("real") is False or sym.is_real is False:
+            raise SMTUnsupportedError(f"Explicitly non-real symbol '{name}' is outside real SMT fragment")
+        if props.get("complex") is True and props.get("real") is not True and sym.is_real is not True:
+            raise SMTUnsupportedError(
+                f"Complex symbol '{name}' without real=True is outside real SMT fragment"
+            )
+        if props.get("infinite") is True or props.get("finite") is False or sym.is_finite is False:
+            raise SMTUnsupportedError(f"Non-finite symbol '{name}' is outside finite real SMT fragment")
+        is_int = bool(props.get("integer") is True or sym.is_integer is True)
         var = z3.Int(name) if is_int else z3.Real(name)
         self.vars[name] = var
-        # Encode intrinsic SymPy/spec properties
-        if props.get("positive") or sym.is_positive:
+        # Encode intrinsic SymPy/spec properties (both positive and explicit False flags)
+        if props.get("positive") is True or sym.is_positive is True:
             self.extra_constraints.append(var > 0)
-        elif props.get("negative") or sym.is_negative:
-            self.extra_constraints.append(var < 0)
-        elif props.get("nonnegative") or sym.is_nonnegative:
-            self.extra_constraints.append(var >= 0)
-        elif props.get("nonpositive") or sym.is_nonpositive:
+        elif props.get("positive") is False:
             self.extra_constraints.append(var <= 0)
-        if props.get("nonzero") or sym.is_nonzero:
+        if props.get("negative") is True or sym.is_negative is True:
+            self.extra_constraints.append(var < 0)
+        elif props.get("negative") is False:
+            self.extra_constraints.append(var >= 0)
+        if props.get("nonnegative") is True or sym.is_nonnegative is True:
+            self.extra_constraints.append(var >= 0)
+        elif props.get("nonnegative") is False:
+            self.extra_constraints.append(var < 0)
+        if props.get("nonpositive") is True or sym.is_nonpositive is True:
+            self.extra_constraints.append(var <= 0)
+        elif props.get("nonpositive") is False:
+            self.extra_constraints.append(var > 0)
+        if props.get("nonzero") is True or sym.is_nonzero is True or props.get("zero") is False:
             self.extra_constraints.append(var != 0)
-        if props.get("zero") or sym.is_zero:
+        if props.get("zero") is True or sym.is_zero is True or props.get("nonzero") is False:
             self.extra_constraints.append(var == 0)
-        if props.get("even") and is_int:
-            self.extra_constraints.append(var % 2 == 0)
-        if props.get("odd") and is_int:
-            self.extra_constraints.append(var % 2 != 0)
+        if is_int:
+            if props.get("even") is True or props.get("odd") is False:
+                self.extra_constraints.append(var % 2 == 0)
+            if props.get("odd") is True or props.get("even") is False:
+                self.extra_constraints.append(var % 2 != 0)
+        else:
+            for unsupported_flag in ("integer", "even", "odd", "rational", "irrational"):
+                if unsupported_flag in props:
+                    self.unencoded_premises.append(f"{name}.{unsupported_flag}={props[unsupported_flag]}")
         return var
 
     def to_arith(self, expr: sp.Basic):
@@ -219,35 +239,38 @@ def _collect_assumptions(
     context: dict,
     extra_assumptions: list[str] | None,
     target_syms: set[sp.Symbol],
-) -> list:
-    parsed_constraints = [
-        parser.parse(text) for text in list(context.get("constraints", [])) + list(extra_assumptions or [])
-    ]
+) -> tuple[list, list[str]]:
+    raw_constraints = list(context.get("constraints", [])) + list(extra_assumptions or [])
+    parsed_pairs = [(text, parser.parse(text)) for text in raw_constraints]
     # Keep constraints connected to target_syms (and any standalone constraints if target_syms is empty)
     relevant = set(target_syms)
     if relevant:
         changed = True
         while changed:
             changed = False
-            for c in parsed_constraints:
+            for _, c in parsed_pairs:
                 c_syms = getattr(c, "free_symbols", set())
                 if c_syms & relevant and not c_syms <= relevant:
                     relevant |= c_syms
                     changed = True
-        selected = [c for c in parsed_constraints if getattr(c, "free_symbols", set()) & relevant]
+        selected = [(text, c) for text, c in parsed_pairs if getattr(c, "free_symbols", set()) & relevant]
     else:
-        selected = parsed_constraints
+        selected = parsed_pairs
 
     z3_assumptions = []
+    skipped = []
     for sym in sorted(relevant, key=str):
-        translator._symbol(sym)
-    for c in selected:
+        try:
+            translator._symbol(sym)
+        except SMTUnsupportedError as exc:
+            skipped.append(f"symbol {sym}: {exc}")
+    for text, c in selected:
         try:
             z3_assumptions.append(translator.to_bool(c))
         except SMTUnsupportedError:
-            # Skip non-polynomial constraints gracefully (sound: dropping a premise only weakens proof)
-            continue
-    return z3_assumptions
+            # Dropping an unsupported premise is sound for unsat/proof, NOT for sat/counterexample.
+            skipped.append(text)
+    return z3_assumptions, skipped
 
 
 def smt_check(
@@ -273,7 +296,10 @@ def smt_check(
         return {"status": "unresolved", "engine": "z3", "reason": str(exc)}
 
     target_syms = getattr(expr, "free_symbols", set())
-    z3_assumptions = _collect_assumptions(translator, parser, context, extra_assumptions, target_syms)
+    z3_assumptions, skipped_constraints = _collect_assumptions(
+        translator, parser, context, extra_assumptions, target_syms
+    )
+    dropped_premises = skipped_constraints + list(translator.unencoded_premises)
     all_assumptions = list(translator.extra_constraints) + z3_assumptions
 
     solver = z3.Solver()
@@ -285,6 +311,13 @@ def smt_check(
         solver.add(z3_target)
         res = solver.check()
         if res == z3.sat:
+            if dropped_premises:
+                return {
+                    "status": "unresolved",
+                    "engine": "z3",
+                    "reason": "Cannot certify satisfiability because some premises were not encoded in Z3.",
+                    "dropped_premises": dropped_premises,
+                }
             return {
                 "status": "satisfiable",
                 "engine": "z3",
@@ -313,15 +346,26 @@ def smt_check(
     neg_res = solver.check()
     if neg_res == z3.unsat:
         solver.pop()
-        return {
+        out = {
             "status": "proved",
             "engine": "z3",
             "method": "Z3 SMT nonlinear real arithmetic proof (unsat negation)",
             "scope": "Valid for all real/integer assignments satisfying declared properties and constraints.",
         }
+        if dropped_premises:
+            out["dropped_premises"] = dropped_premises
+        return out
     if neg_res == z3.sat:
         model = _extract_model(solver.model(), translator.vars)
         solver.pop()
+        if dropped_premises:
+            return {
+                "status": "unresolved",
+                "engine": "z3",
+                "reason": "Cannot certify counterexample because some premises were not encoded in Z3.",
+                "dropped_premises": dropped_premises,
+                "candidate_witness": model,
+            }
         return {
             "status": "counterexample",
             "engine": "z3",
