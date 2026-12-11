@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "mechanics": {
+      "command": "D:/test_math_agent/.plugin-venv/Scripts/python.exe",
+      "args": ["-m", "math_agent.server"],
+      "env": {
+        "MATH_MCP_DATA_DIR": "D:/test_math_agent/.mechanics-mcp"
+      }
+    }
+  }
+}

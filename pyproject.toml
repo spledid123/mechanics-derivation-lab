@@ -1,0 +1,40 @@
+[project]
+name = "mechanics-derivation-lab"
+version = "0.3.0"
+description = "Branch-isolated mechanics and symbolic derivation tools over MCP, SymPy, mpmath, Z3 and Pint"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "sympy==1.14.0",
+  "mpmath>=1.3,<2",
+  "z3-solver>=4.13",
+  "mcp>=2.3,<3",
+  "pint>=0.26,<0.27",
+  "pydantic>=2.12,<3",
+]
+
+[project.optional-dependencies]
+dev = ["ruff>=0.14"]
+
+[project.scripts]
+mechanics-mcp = "math_agent.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/math_agent"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"docs" = "math_agent/docs"
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "/src", "/tests", "/scripts", "/benchmarks", "/docs", "/examples",
+  "/.github/workflows", "/README.md", "/requirements*", "/pyproject.toml",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 110
+include = ["src/math_agent/*.py", "tests/*.py", "scripts/*.py", "benchmarks/*.py"]

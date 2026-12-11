@@ -1,0 +1,11 @@
+# 合并到 Codex 配置；按安装位置修改绝对路径。
+[mcp_servers.mechanics]
+command = "D:/test_math_agent/.plugin-venv/Scripts/python.exe"
+args = ["-m", "math_agent.server"]
+startup_timeout_sec = 60
+tool_timeout_sec = 60
+
+[mcp_servers.mechanics.env]
+MATH_MCP_DATA_DIR = "D:/test_math_agent/.mechanics-mcp"
+MATH_MCP_WORKERS = "2"
+MATH_MCP_TIMEOUT = "30"

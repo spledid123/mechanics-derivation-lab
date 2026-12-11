@@ -1,0 +1,14 @@
+# DSH 配置中的单个插件条目；不是完整 cordis.patch.yml。
+# 按宿主 profile 的条目/patch 格式加入，修改绝对路径。
+# 来源：https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md
+- id: mcp-mechanics
+  name: '@deepseek-ai/dsh-mcp-client'
+  config:
+    serverName: mechanics
+    transport: stdio
+    command: D:/test_math_agent/.plugin-venv/Scripts/python.exe
+    args: ['-m', 'math_agent.server']
+    env:
+      MATH_MCP_DATA_DIR: D:/test_math_agent/.mechanics-mcp
+    toolCallTimeoutMs: 60000
+    startupTimeoutMs: 60000

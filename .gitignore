@@ -1,0 +1,17 @@
+.math-venv/
+.plugin-venv/
+.review-venv/
+.review-cache/
+.review-data/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+config.local.json
+runs/
+.mechanics-mcp/
+dist/
+.ruff_cache/
+references/
+review/

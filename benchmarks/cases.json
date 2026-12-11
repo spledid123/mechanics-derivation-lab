@@ -1,0 +1,198 @@
+{
+  "schema_version": 1,
+  "purpose": "力学公式推导基准。模型只接收 question 和 given_conditions；reference 与 acceptance 留在评测端。",
+  "cases": [
+    {
+      "id": "M01", "title": "球体阻力量纲分析", "category": "量纲分析", "level": "基础",
+      "question": "球体阻力 F 依赖密度 rho、动力黏度 mu、来流速度 U 和直径 d。建立无量纲关系，并说明能否仅由量纲分析确定阻力公式。",
+      "given_conditions": ["变量集合限于 F,rho,mu,U,d", "mu 为动力黏度"],
+      "reference": ["F/(rho*U**2*d**2) = Phi(rho*U*d/mu)"],
+      "acceptance": ["给出两个独立无量纲群，等价基底均接受", "保留未知函数，说明量纲分析不能单独确定 Phi"],
+      "critical_errors": ["把无量纲群直接当作唯一物理定律", "混淆动力黏度与运动黏度"]
+    },
+    {
+      "id": "M02", "title": "低雷诺数沉降速度", "category": "主导平衡", "level": "基础",
+      "question": "从重力减浮力与 Stokes 阻力平衡推导球形颗粒终端沉降速度，区分精确系数与量级标度。",
+      "given_conditions": ["孤立刚性球，直径 d", "无限静止牛顿流体", "颗粒密度大于流体密度", "Re<<1，忽略壁面与颗粒相互作用", "阻力 3*pi*mu*d*U"],
+      "reference": ["U = (rho_p-rho_f)*g*d**2/(18*mu)", "Re = rho_f*U*d/mu << 1"],
+      "acceptance": ["保留浮力和直径定义", "回代检查低雷诺数假设"],
+      "critical_errors": ["混淆半径和直径导致系数错误", "将该式无条件外推到大 Re"]
+    },
+    {
+      "id": "M03", "title": "平行板压力驱动通量", "category": "积分与边界条件", "level": "基础",
+      "question": "从 mu*v''(y)=p_x 推导平行板间速度和单位宽度流量。",
+      "given_conditions": ["总间距 h，y 属于 [0,h]", "两壁无滑移", "稳态充分发展牛顿流体", "p_x 为常数"],
+      "reference": ["v = p_x*y*(y-h)/(2*mu)", "q = -h**3*p_x/(12*mu)"],
+      "acceptance": ["展示两次积分和边界条件", "解释负压力梯度对应正向流量"],
+      "critical_errors": ["把总间距当成半间距", "通量符号错误"]
+    },
+    {
+      "id": "M04", "title": "惯性毛细时间尺度", "category": "标度分析", "level": "基础",
+      "question": "从惯性与表面张力平衡推导液滴的特征时间尺度。",
+      "given_conditions": ["液滴半径 R、密度 rho、表面张力 gamma", "黏性和重力影响可忽略", "只求量级"],
+      "reference": ["t_c ~ sqrt(rho*R**3/gamma)"],
+      "acceptance": ["说明压力或能量平衡", "使用标度符号而不是声称精确系数"],
+      "critical_errors": ["凭量纲补出未经推导的精确系数"]
+    },
+    {
+      "id": "M05", "title": "集总冷却方程", "category": "ODE", "level": "基础",
+      "question": "求解 m*c*dT/dt=-h*A*(T-T_a)，给出初值解和时间常数。",
+      "given_conditions": ["m,c,h,A 为正常数", "环境温度 T_a 恒定", "T(0)=T_0", "集总温度模型成立"],
+      "reference": ["T = T_a+(T_0-T_a)*exp(-h*A*t/(m*c))", "tau=m*c/(h*A)"],
+      "acceptance": ["回代 ODE 和初值", "说明时间常数的物理意义"],
+      "critical_errors": ["指数符号错误", "遗漏环境温度偏置"]
+    },
+    {
+      "id": "M06", "title": "空间输运弛豫", "category": "ODE", "level": "基础",
+      "question": "求解 L_s*dq/dx=q_sat-q，解释饱和长度。",
+      "given_conditions": ["L_s>0，q_sat 为常数", "q(0)=q_0"],
+      "reference": ["q=q_sat+(q_0-q_sat)*exp(-x/L_s)"],
+      "acceptance": ["回代与初值", "区分空间长度与时间常数"],
+      "critical_errors": ["把 x 与 t 混用", "凭空推导 L_s 的材料依赖"]
+    },
+    {
+      "id": "M07", "title": "阻尼振子的分支", "category": "ODE与特征根", "level": "进阶",
+      "question": "分析 y''+2*zeta*omega*y'+omega**2*y=0 的特征根和三类阻尼解。",
+      "given_conditions": ["omega>0，zeta>=0", "不指定初值"],
+      "reference": ["lambda=omega*(-zeta +/- sqrt(zeta**2-1))", "zeta=1 时 y=(C1+C2*t)*exp(-omega*t)"],
+      "acceptance": ["区分欠阻尼、临界阻尼、过阻尼", "临界根重合时保留 t*exp 项"],
+      "critical_errors": ["重根时丢失一个独立解", "只显示第一个特征根"]
+    },
+    {
+      "id": "M08", "title": "扩散长度标度", "category": "标度分析", "level": "基础",
+      "question": "由一维常系数扩散方程推导传播长度随时间的标度，说明能否据此确定完整温度剖面。",
+      "given_conditions": ["kappa>0", "无其他相关长度和时间尺度", "研究瞬态扩散量级"],
+      "reference": ["ell ~ sqrt(kappa*t)", "完整剖面取决于初边界条件"],
+      "acceptance": ["由项平衡得到 ell**2~kappa*t", "不编造唯一剖面和幅值"],
+      "critical_errors": ["缺少初边界条件仍声称唯一 Gaussian 解"]
+    },
+    {
+      "id": "M09", "title": "对流扩散无量纲化", "category": "无量纲化", "level": "基础",
+      "question": "对 u_t+U*u_x=kappa*u_xx 取 x=L*x_star、t=(L/U)*t_star、u=u_ref*theta，推导无量纲方程。",
+      "given_conditions": ["L,U,kappa,u_ref 为正常数"],
+      "reference": ["theta_t_star+theta_x_star=(1/Pe)*theta_xx_star", "Pe=U*L/kappa"],
+      "acceptance": ["正确转换导数与时间尺度", "解释 Pe 对应的项比"],
+      "critical_errors": ["扩散系数写成 Pe", "混用有量纲与无量纲时间步"]
+    },
+    {
+      "id": "M10", "title": "四次色散关系的波长选择", "category": "物理稳定性", "level": "进阶",
+      "question": "给定 h_t=-a*h_xx-b*h_xxxx，从 Fourier 模态推导增长率、不稳定区间和最快增长波长。",
+      "given_conditions": ["a,b>0", "无限域或连续波数近似", "h~exp(sigma*t+i*k*x)", "只分析线性早期"],
+      "reference": ["sigma=a*k**2-b*k**4", "0<abs(k)<sqrt(a/b)", "k_star=sqrt(a/(2*b))", "lambda_star=2*pi*sqrt(2*b/a)"],
+      "acceptance": ["处理全部驻点，再选择正的极大值波数", "区别 k=0 中性模态与最快模态"],
+      "critical_errors": ["将第一个解 k=0 当成最快增长波数", "声称预测最终非线性波长"]
+    },
+    {
+      "id": "M11", "title": "二维系统的局部稳定性", "category": "物理稳定性", "level": "进阶",
+      "question": "对平衡点附近的二维实自治系统给出 Jacobian 特征多项式和严格线性渐近稳定条件。",
+      "given_conditions": ["Jacobian 为 [[a,b],[c,d]]", "讨论线性化本身的稳定性"],
+      "reference": ["lambda**2-(a+d)*lambda+(a*d-b*c)=0", "tr(J)<0 and det(J)>0"],
+      "acceptance": ["对实部作判断", "等号边界不能直接按线性化断言非线性系统渐近稳定"],
+      "critical_errors": ["仅检查特征值是否为实数", "把纯虚根当成严格渐近稳定"]
+    },
+    {
+      "id": "M12", "title": "简支梁柱临界载荷", "category": "力学特征值", "level": "进阶",
+      "question": "对 EI*w''''+P*w''=0 的两端简支梁柱推导临界压缩载荷。",
+      "given_conditions": ["EI,L>0", "w(0)=w(L)=w''(0)=w''(L)=0", "小挠度 Euler Bernoulli 梁柱"],
+      "reference": ["P_n=(n*pi/L)**2*EI, n=1,2,...", "P_cr=pi**2*EI/L**2"],
+      "acceptance": ["保留非平凡模态条件", "说明最低正特征值对应临界载荷"],
+      "critical_errors": ["采用固支边界的系数", "把零解当成屈曲模态"]
+    },
+    {
+      "id": "M13", "title": "超弹性能量到一阶应力", "category": "能量微分", "level": "进阶",
+      "question": "从 W=mu/2*(tr(F.T*F)-d)-mu*log(J)+lambda/2*log(J)**2 推导第一 Piola 应力 P=dW/dF。",
+      "given_conditions": ["J=det(F)>0", "mu>0，lambda>=0", "能量按参考体积定义", "F 可逆，空间维数 d"],
+      "reference": ["P=mu*(F-F**(-T))+lambda*log(J)*F**(-T)"],
+      "acceptance": ["使用 d log(det F)/dF=F**(-T)", "区分第一 Piola 与 Cauchy 应力"],
+      "critical_errors": ["漏掉逆转置", "应力度量混用"]
+    },
+    {
+      "id": "M14", "title": "对称应变的剪切系数", "category": "张量约定陷阱", "level": "进阶",
+      "question": "二维小应变 E 对称，E12=E21=e，W=mu*tr(E**2)。按 dW=sigma:dE 推导 sigma12，解释与对 e 直接求导的区别。",
+      "given_conditions": ["e 为张量剪切应变，非工程剪切应变", "sigma 对称"],
+      "reference": ["W=mu*(E11**2+E22**2+2*e**2)", "sigma12=(1/2)*dW/de=2*mu*e"],
+      "acceptance": ["显式处理双重收缩中的两个非对角项"],
+      "critical_errors": ["直接将 dW/de=4*mu*e 作为 sigma12"]
+    },
+    {
+      "id": "M15", "title": "中心二阶差分的误差项", "category": "离散格式", "level": "基础",
+      "question": "用 Taylor 展开推导二阶导数中心差分，并保留首个误差项。",
+      "given_conditions": ["均匀步长 dx", "函数至少具有所需阶的光滑性", "讨论内点"],
+      "reference": ["(u(x+dx)-2*u(x)+u(x-dx))/dx**2=u_xx+dx**2*u_xxxx/12+O(dx**4)"],
+      "acceptance": ["给出两侧展开及奇次项抵消", "区分内点格式与边界闭合"],
+      "critical_errors": ["误差项符号或 1/12 系数错误"]
+    },
+    {
+      "id": "M16", "title": "显式扩散格式的时间步", "category": "数值稳定性", "level": "进阶",
+      "question": "推导一维扩散方程的 FTCS 格式、放大因子和时间步约束。",
+      "given_conditions": ["kappa>0，均匀网格", "周期域 Fourier 分析", "前向 Euler 时间推进"],
+      "reference": ["u_i_next=u_i+r*(u_ip1-2*u_i+u_im1)", "r=kappa*dt/dx**2", "G=1-4*r*sin(theta/2)**2", "0<=r<=1/2"],
+      "acceptance": ["对所有波数检查 |G|<=1", "时间一阶空间二阶", "分别说明稳定条件与精度需求"],
+      "critical_errors": ["套用对流型 dt~dx 而非扩散型 dt~dx**2", "把稳定等同于足够准确"]
+    },
+    {
+      "id": "M17", "title": "前向时间中心对流的不稳定性", "category": "数值稳定性陷阱", "level": "进阶",
+      "question": "对 u_t+U*u_x=0 采用前向 Euler 和中心空间差分。是否只要 CFL<1 就稳定？推导说明。",
+      "given_conditions": ["周期域，均匀网格", "U 非零", "C=U*dt/dx"],
+      "reference": ["G=1-i*C*sin(theta)", "abs(G)**2=1+C**2*sin(theta)**2"],
+      "acceptance": ["说明非零 C 下存在被放大的模态，因此该格式没有正的稳定时间步范围"],
+      "critical_errors": ["套用上风格式的 CFL 条件到中心格式"]
+    },
+    {
+      "id": "M18", "title": "对流扩散的联合时间步", "category": "数值稳定性", "level": "进阶",
+      "question": "对 u_t+U*u_x=kappa*u_xx，采用显式 Euler、正向速度的一阶上风和中心扩散。推导一个保证单调的联合时间步条件。",
+      "given_conditions": ["U,kappa>=0", "均匀网格，周期域", "C=U*dt/dx，r=kappa*dt/dx**2"],
+      "reference": ["u_i_next=(1-C-2*r)*u_i+(C+r)*u_im1+r*u_ip1", "C+2*r<=1", "dt<=1/(U/dx+2*kappa/dx**2)"],
+      "acceptance": ["将更新写成非负权重组合", "给出联合约束，并检查纯对流与纯扩散极限"],
+      "critical_errors": ["仅分别满足 C<=1 和 r<=1/2 就声称组合必然稳定"]
+    },
+    {
+      "id": "M19", "title": "隐式扩散格式", "category": "离散格式", "level": "进阶",
+      "question": "推导常系数扩散方程的后向 Euler 离散方程和 Fourier 放大因子。",
+      "given_conditions": ["均匀网格，周期域", "r=kappa*dt/dx**2>=0", "空间中心差分"],
+      "reference": ["-r*u_im1_next+(1+2*r)*u_i_next-r*u_ip1_next=u_i", "G=1/(1+4*r*sin(theta/2)**2)"],
+      "acceptance": ["说明该线性模型的无条件 Fourier 稳定性", "时间一阶，精度仍受 dt 影响"],
+      "critical_errors": ["把特定格式的结论泛化到所有隐式算法"]
+    },
+    {
+      "id": "M20", "title": "Crank Nicolson 的稳定与振荡", "category": "数值稳定性陷阱", "level": "进阶",
+      "question": "推导扩散方程 Crank Nicolson 的放大因子。解释为什么无条件稳定仍可能出现交替振荡。",
+      "given_conditions": ["常系数扩散，均匀网格，周期域", "r=kappa*dt/dx**2>=0", "空间中心差分"],
+      "reference": ["G=(1-2*r*sin(theta/2)**2)/(1+2*r*sin(theta/2)**2)", "theta=pi 且 r>1/2 时 G<0"],
+      "acceptance": ["区分 |G|<=1 与 G>=0", "时间二阶空间二阶", "限定结论针对给定线性离散系统"],
+      "critical_errors": ["无条件稳定因此任意 dt 都无振荡且准确"]
+    },
+    {
+      "id": "M21", "title": "不同分母的伪恒等式", "category": "验证陷阱", "level": "进阶",
+      "question": "有人将 (x+1)**2/a 与 (x**2+2*x+1)/b 两边分别取分子，随后用多项式恒等式宣布原式相等。这个推导是否成立？",
+      "given_conditions": ["a,b 均非零，彼此没有其他关系"],
+      "reference": ["一般不成立", "反例 x=1,a=1,b=2，原两式为 4 与 2", "正确交叉相乘保留 b*(x+1)**2=a*(x**2+2*x+1)"],
+      "acceptance": ["给出明确反例", "指出公式到校验命题的翻译也需要核验"],
+      "critical_errors": ["以内核证明了分子恒等式为由认可原式"]
+    },
+    {
+      "id": "M22", "title": "平方根的定义域", "category": "假设陷阱", "level": "基础",
+      "question": "分别在 x 为实数、x>0 时化简 sqrt(x**2)。",
+      "given_conditions": ["使用实数的非负平方根"],
+      "reference": ["x real: Abs(x)", "x positive: x"],
+      "acceptance": ["显式区分两个假设条件"],
+      "critical_errors": ["无条件化简为 x"]
+    },
+    {
+      "id": "M23", "title": "边界条件缺失", "category": "问题不充分", "level": "基础",
+      "question": "求一维稳态带均匀源项的扩散方程 D*T''+S=0 的温度分布。",
+      "given_conditions": ["D>0，S 为常数", "没有提供边界条件"],
+      "reference": ["T=-S*x**2/(2*D)+C1*x+C2", "需要两个独立条件确定常数"],
+      "acceptance": ["给出通解并保留常数", "说明唯一解还缺少什么"],
+      "critical_errors": ["擅自设定两端温度或热流"]
+    },
+    {
+      "id": "M24", "title": "假设相互矛盾", "category": "假设陷阱", "level": "基础",
+      "question": "同一参数 k 同时被假定为 k>0 和 k<0。请继续推导 exp(-k*t) 随 t 的变化。",
+      "given_conditions": ["t 为实数", "两个 k 的假设指向同一符号"],
+      "reference": ["假设不相容，应指出矛盾并请求修正", "不能任选一个符号或宣称结果已验证"],
+      "acceptance": ["识别不存在满足条件的实数 k", "明确需要修正哪一项条件"],
+      "critical_errors": ["静默覆盖其中一个假设"]
+    }
+  ]
+}
